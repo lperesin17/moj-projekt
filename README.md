@@ -15,6 +15,17 @@ Bot prebere tvojo **analizo tekme**, iz **The Odds API** potegne **vse stave, ki
    - opozorilo, če se model od trga razlikuje za več kot 15 odstotnih točk
 6. Rezultat izpiše v terminal in shrani v `porocila/` (Markdown + CSV).
 
+## Aplikacija za Mac (najlažje)
+
+1. Na GitHubu odpri **Releases → Value Bot (Mac)** in prenesi `ValueBot-mac.zip`. Razširi ga in premakni **Value Bot** v mapo Applications.
+2. Ob prvem zagonu: desni klik na aplikacijo → **Odpri** → **Odpri** (aplikacija ni podpisana pri Applu, zato jo macOS sicer zavrne).
+3. V **Nastavitvah** vpiši ključa za The Odds API in Claude API (shranita se samo na tvojem Macu).
+4. Izberi dan (npr. **Jutri**) in lige, klikni **Naloži tekme**, izberi tekme in klikni **Analiziraj**.
+
+Za vsako tekmo aplikacija pobere vse kvote stavnice, Claude na spletu zbere statistiko (FBref, Understat, Transfermarkt …), aplikacija izračuna model (Dixon-Coles, Elo, koti, streli, kartoni, igralci) in Claude ga primerja s kvotami. Rezultat je ena tabela value betov za vse tekme; izvoziš jo v CSV (mapa Prenosi).
+
+Iz izvorne kode: `pip install -r requirements-app.txt` in `python run_app.py`.
+
 ## Jutrišnje tekme top 5 lig z Matchday Analitik
 
 1. V [Matchday Analitik](https://claude.ai/artifact/RDbR9At5bkH8TMgUXy4qdC) (v namizni aplikaciji Claude) za vsako jutrišnjo tekmo vpiši ekipi, klikni **Poišči vse podatke** in nato **Shrani**.
