@@ -1,13 +1,13 @@
 # moj-projekt – Value bet bot
 
-Bot prebere tvojo **analizo tekme**, iz **The Odds API** potegne kvote vseh stavnic, **Claude** na podlagi analize oceni realne verjetnosti izidov, bot pa za vsako tekmo izpiše **value bete** (stave, kjer je kvota višja od fer kvote).
+Bot prebere tvojo **analizo tekme**, iz **The Odds API** potegne **vse stave, ki jih stavnica (privzeto bet365) ponuja za tekmo**: 1X2, goli, oba dasta gol, koti, kartoni, strelci, streli in streli v okvir igralcev, asistence, polčasi, hendikepi ... **Claude** na podlagi analize oceni realno verjetnost za vsako stavo, bot pa izpiše **value bete** (stave, kjer je kvota višja od fer kvote).
 
 ## Kako deluje
 
 1. V mapo `analize/` daš eno `.txt` ali `.md` datoteko na tekmo. V prvo vrstico napiši `Domači - Gostje`.
-2. Bot prenese kvote (trga 1X2 in Over/Under) za izbrane lige.
-3. Vsako analizo poveže s tekmo (po imenih ekip).
-4. Claude (`claude-opus-5-5`) dobi analizo in tržne verjetnosti brez marže ter vrne svojo oceno verjetnosti.
+2. Bot prenese seznam prihajajočih tekem za izbrane lige in vsako analizo poveže s tekmo (po imenih ekip).
+3. Samo za povezane tekme vpraša, katere trge ima stavnica (`/events/{id}/markets`), in prenese kvote za **vse** te trge (`/events/{id}/odds`).
+4. Claude (`claude-opus-5-5`) dobi analizo in seznam vseh stav (s kvoto in tržno verjetnostjo brez marže) ter za vsako vrne svojo oceno in kratek razlog.
 5. Za vsak izid bot vzame **najboljšo kvoto** med stavnicami in izračuna:
    - **EV** = verjetnost × kvota − 1 (value bet, če je EV ≥ `MIN_EDGE`, privzeto 3 %)
    - **fer kvoto** = 1 / verjetnost
@@ -37,10 +37,10 @@ V `.env` vpiši:
 python -m value_bot.main
 ```
 
-Z izbiro lig in strožjim pragom:
+Z izbiro lig, stavnic in strožjim pragom:
 
 ```bash
-python -m value_bot.main --sport soccer_epl,soccer_italy_serie_a --min-edge 0.05
+python -m value_bot.main --sport soccer_epl,soccer_italy_serie_a --bookmakers bet365,pinnacle --min-edge 0.05
 ```
 
 Test brez porabe API kvote za kvote (Claude se še vedno kliče):
@@ -51,7 +51,19 @@ python -m value_bot.main --odds-file tests/sample_odds.json
 
 Pogosti ključi lig: `soccer_epl`, `soccer_spain_la_liga`, `soccer_italy_serie_a`, `soccer_germany_bundesliga`, `soccer_france_ligue_one`, `soccer_uefa_champs_league`, `basketball_nba`, `basketball_euroleague`, `icehockey_nhl`, `tennis_atp_*`. Celoten seznam: `GET https://api.the-odds-api.com/v4/sports?apiKey=...`
 
+Samo izbrani trgi namesto vseh (varčuje s kvoto API):
+
+```bash
+python -m value_bot.main --markets h2h,totals,btts,alternate_totals_corners,player_shots_on_target
+```
+
 Vse možnosti: `python -m value_bot.main --help`
+
+## Pomembno o kvotah in trgih
+
+- Bot vzame **točno tiste trge, ki jih The Odds API vrne** za bet365 pri dani tekmi. Če bet365 ali kakšen trg (npr. streli igralcev) v The Odds API ni na voljo, ga bot ne more oceniti. Izpiše, koliko trgov je našel, da vidiš, kaj je pokrito.
+- Vsak trg stane kvoto API: zahtevek za kvote tekme se zaračuna po številu trgov. Zato bot kvote prenaša **samo za tekme, za katere imaš analizo**. Preostanek kvote izpiše na koncu.
+- Pri enostranskih trgih (npr. strelec kadarkoli, kjer je samo »Yes«) tržne verjetnosti brez marže ni mogoče izračunati, zato je v stolpcu »trg« pomišljaj.
 
 ## Testi
 

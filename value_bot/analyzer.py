@@ -1,4 +1,4 @@
-"""Claude prebere analizo tekme in vrne lastno oceno verjetnosti izidov."""
+"""Claude prebere analizo tekme in za VSAKO ponujeno stavo oceni realno verjetnost."""
 
 from __future__ import annotations
 
@@ -7,40 +7,45 @@ from dataclasses import dataclass
 
 import anthropic
 
-from .odds_api import Event
-from .value import Selection, fair_market_prob
+from .odds_api import Event, OutcomeKey
+from .value import fair_market_prob
 
 MODEL = "claude-opus-5-5"
 
 SYSTEM_PROMPT = """Si izkušen športni analitik in kvantitativni stavničar.
-Dobil boš analizo tekme (napisal jo je uporabnik) in pregled trenutnih kvot.
-Tvoja naloga: na podlagi analize oceni realne verjetnosti izidov.
+Dobil boš analizo tekme (napisal jo je uporabnik) in seznam VSEH stav, ki jih stavnica ponuja
+za to tekmo: izid, goli, koti, kartoni, strelci, streli, streli v okvir, asistence, polčasi, hendikepi ...
+Vsaka stava ima ID, najboljšo kvoto in (kjer je izračunljiva) tržno verjetnost brez marže.
+
+Naloga: za vsako stavo oceni realno verjetnost, da se zgodi.
 
 Pravila:
-- Tržne (brez marže) verjetnosti so dobra izhodiščna točka, ker so trgi učinkoviti.
-  Od njih se oddalji samo toliko, kolikor to upravičujejo konkretna dejstva iz analize
-  (poškodbe, postave, motivacija, forma, utrujenost, vreme, taktika ...).
-- Če analiza o nekem trgu ne pove ničesar novega, ostani blizu tržne verjetnosti.
-- Bodi kalibriran: 0.60 pomeni, da se tak izid zgodi v 60 % podobnih primerov.
-- Verjetnosti za 1X2 se morajo sešteti v 1.0. Če remi ni možen (npr. košarka, tenis), daj draw = 0.
-- Za vsako linijo skupnih golov/točk, ki je na voljo, oceni verjetnost za Over.
+- Tržne verjetnosti so dobra izhodiščna točka, ker so trgi učinkoviti. Od njih se oddalji
+  samo toliko, kolikor upravičujejo konkretna dejstva iz analize (poškodbe, postave, forma,
+  motivacija, utrujenost, slog igre, sodnik, vreme, statistika igralcev ...).
+- Kjer tržne verjetnosti ni (enostranski trgi, npr. strelec kadarkoli), izhajaj iz implicitne
+  verjetnosti kvote (1/kvota) zmanjšane za tipično maržo (~5-10 %, pri igralskih stavah tudi več).
+- Pri igralskih stavah upoštevaj, ali bo igralec sploh igral in koliko minut.
+- Bodi dosleden: izidi iste skupine (npr. 1/X/2 ali Over/Under iste linije) se morajo sešteti v ~1,
+  višja linija Over mora imeti manjšo verjetnost kot nižja.
+- Bodi kalibriran: 0.60 pomeni, da se to zgodi v 60 % podobnih primerov.
+- Vrni oceno za vsak ID. Kjer analiza ne pove ničesar relevantnega, vrni tržno (fer) verjetnost
+  in pusti opombo prazno. Opombo napiši samo, kjer analiza dejansko vpliva na oceno.
 - Odgovarjaj v slovenščini."""
 
 OUTPUT_SCHEMA = {
     "type": "object",
     "properties": {
-        "home_win": {"type": "number", "description": "Verjetnost zmage domačih (0-1)"},
-        "draw": {"type": "number", "description": "Verjetnost remija (0-1), 0 če ni možen"},
-        "away_win": {"type": "number", "description": "Verjetnost zmage gostov (0-1)"},
-        "totals": {
+        "estimates": {
             "type": "array",
             "items": {
                 "type": "object",
                 "properties": {
-                    "line": {"type": "number"},
-                    "over_prob": {"type": "number"},
+                    "id": {"type": "string"},
+                    "prob": {"type": "number", "description": "Verjetnost 0-1"},
+                    "note": {"type": "string", "description": "Kratek razlog, prazno če ni vpliva analize"},
                 },
-                "required": ["line", "over_prob"],
+                "required": ["id", "prob", "note"],
                 "additionalProperties": False,
             },
         },
@@ -48,36 +53,36 @@ OUTPUT_SCHEMA = {
         "key_factors": {"type": "array", "items": {"type": "string"}},
         "summary": {"type": "string", "description": "Kratka utemeljitev (2-4 stavki)"},
     },
-    "required": ["home_win", "draw", "away_win", "totals", "confidence", "key_factors", "summary"],
+    "required": ["estimates", "confidence", "key_factors", "summary"],
     "additionalProperties": False,
 }
 
 
 @dataclass
 class MatchAssessment:
-    selections: list[Selection]
+    probs: dict[OutcomeKey, tuple[float, str]]
     confidence: str
     key_factors: list[str]
     summary: str
 
 
-def _market_overview(event: Event) -> str:
-    lines = [f"Tekma: {event.home_team} (doma) - {event.away_team} (gostje)", f"Začetek: {event.commence_time}"]
-    h2h = event.markets.get("h2h", {})
-    if h2h:
-        lines.append("\n1X2 (najboljša kvota / tržna verjetnost brez marže):")
-        for (name, _), prices in h2h.items():
-            best = max(p.price for p in prices)
-            mp = fair_market_prob(event, "h2h", name, None)
-            lines.append(f"  {name}: {best:.2f} / {mp:.1%}" if mp else f"  {name}: {best:.2f}")
-    totals = event.markets.get("totals", {})
-    if totals:
-        lines.append("\nSkupni goli/točke (Over/Under):")
-        for (name, point), prices in sorted(totals.items(), key=lambda kv: (kv[0][1] or 0, kv[0][0])):
-            best = max(p.price for p in prices)
-            mp = fair_market_prob(event, "totals", name, point)
-            lines.append(f"  {name} {point:g}: {best:.2f} / {mp:.1%}" if mp else f"  {name} {point:g}: {best:.2f}")
-    return "\n".join(lines)
+def build_catalog(event: Event) -> tuple[dict[str, OutcomeKey], str]:
+    """Oštevilči vse stave in jih pripravi kot pregleden seznam za model, urejen po trgih."""
+    ids: dict[str, OutcomeKey] = {}
+    lines: list[str] = []
+    current_market = None
+    keys = sorted(event.outcomes, key=lambda k: (k.market, k.description or "", k.point or 0.0, k.name))
+    for i, key in enumerate(keys, 1):
+        if key.market != current_market:
+            current_market = key.market
+            lines.append(f"\n[{key.market}]")
+        sid = f"s{i}"
+        ids[sid] = key
+        best = max(p.price for p in event.outcomes[key])
+        mp = fair_market_prob(event, key)
+        mp_txt = f"{mp:.1%}" if mp is not None else "-"
+        lines.append(f"{sid} | {key.label} | kvota {best:.2f} | trg {mp_txt}")
+    return ids, "\n".join(lines)
 
 
 class Analyzer:
@@ -87,14 +92,17 @@ class Analyzer:
         self.effort = effort
 
     def assess(self, event: Event, analysis_text: str) -> MatchAssessment:
+        ids, catalog = build_catalog(event)
         user_msg = (
-            f"<kvote>\n{_market_overview(event)}\n</kvote>\n\n"
+            f"Tekma: {event.home_team} (doma) - {event.away_team} (gostje), začetek {event.commence_time}\n\n"
             f"<analiza>\n{analysis_text}\n</analiza>\n\n"
-            "Oceni verjetnosti izidov za to tekmo."
+            f"<stave>\nID | stava | najboljša kvota | tržna verjetnost brez marže{catalog}\n</stave>\n\n"
+            f"Oceni verjetnost za vseh {len(ids)} stav."
         )
-        response = self.client.beta.messages.create(
+        # streaming: pri veliko trgih je odgovor dolg
+        with self.client.beta.messages.stream(
             model=self.model,
-            max_tokens=16000,
+            max_tokens=64000,
             system=SYSTEM_PROMPT,
             thinking={"type": "adaptive"},
             output_config={
@@ -104,36 +112,26 @@ class Analyzer:
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",
             messages=[{"role": "user", "content": user_msg}],
-        )
+        ) as stream:
+            response = stream.get_final_message()
         if response.stop_reason == "refusal":
             raise RuntimeError(f"Model je zavrnil zahtevo za {event.label}.")
         if response.stop_reason == "max_tokens":
             raise RuntimeError(f"Odgovor za {event.label} je bil odrezan (max_tokens).")
         text = "".join(b.text for b in response.content if b.type == "text")
-        data = json.loads(text)
-        return self._to_assessment(event, data)
+        return self.to_assessment(ids, json.loads(text))
 
     @staticmethod
-    def _to_assessment(event: Event, data: dict) -> MatchAssessment:
-        home, draw, away = (max(0.0, float(data[k])) for k in ("home_win", "draw", "away_win"))
-        total = home + draw + away
-        if total <= 0:
-            raise ValueError("Neveljavne verjetnosti 1X2.")
-        home, draw, away = home / total, draw / total, away / total  # normaliziraj na 1.0
-
-        sels = [
-            Selection("h2h", event.home_team, None, home),
-            Selection("h2h", event.away_team, None, away),
-        ]
-        if draw > 0:
-            sels.append(Selection("h2h", "Draw", None, draw))
-        for t in data.get("totals", []):
-            p_over = min(max(float(t["over_prob"]), 0.0), 1.0)
-            line = float(t["line"])
-            sels.append(Selection("totals", "Over", line, p_over))
-            sels.append(Selection("totals", "Under", line, 1.0 - p_over))
+    def to_assessment(ids: dict[str, OutcomeKey], data: dict) -> MatchAssessment:
+        probs: dict[OutcomeKey, tuple[float, str]] = {}
+        for est in data.get("estimates", []):
+            key = ids.get(str(est.get("id")))
+            if key is None:
+                continue
+            p = min(max(float(est["prob"]), 0.0), 1.0)
+            probs[key] = (p, est.get("note", "") or "")
         return MatchAssessment(
-            selections=sels,
+            probs=probs,
             confidence=data.get("confidence", "?"),
             key_factors=list(data.get("key_factors", [])),
             summary=data.get("summary", ""),

@@ -4,9 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from value_bot.analyzer import Analyzer
+from value_bot import odds_api
+from value_bot.analyzer import Analyzer, build_catalog
 from value_bot.matcher import match_event
-from value_bot.odds_api import load_odds_file, parse_events
+from value_bot.odds_api import OddsClient, OutcomeKey, load_odds_file
 from value_bot.value import expected_value, fair_market_prob, find_value_bets, kelly
 
 HERE = Path(__file__).parent
@@ -14,7 +15,7 @@ HERE = Path(__file__).parent
 
 @pytest.fixture
 def events():
-    return parse_events(load_odds_file(HERE / "sample_odds.json"))
+    return load_odds_file(HERE / "sample_odds.json")
 
 
 def test_ev_and_kelly():
@@ -23,11 +24,21 @@ def test_ev_and_kelly():
     assert kelly(0.3, 2.0) == 0.0
 
 
-def test_fair_prob_sums_to_one(events):
+def test_all_markets_parsed(events):
     ev = events[0]
-    total = sum(fair_market_prob(ev, "h2h", o, None) for o in ("Liverpool", "Arsenal", "Draw"))
-    assert total == pytest.approx(1.0)
-    assert fair_market_prob(ev, "totals", "Over", 2.5) + fair_market_prob(ev, "totals", "Under", 2.5) == pytest.approx(1.0)
+    assert set(ev.markets) == {"h2h", "totals", "btts", "alternate_totals_corners",
+                               "player_shots_on_target", "player_goal_scorer_anytime"}
+    assert OutcomeKey("player_shots_on_target", "Over", "Mohamed Salah", 1.5).label == "Mohamed Salah Over 1.5"
+
+
+def test_fair_prob(events):
+    ev = events[0]
+    h2h = sum(fair_market_prob(ev, OutcomeKey("h2h", o, None, None)) for o in ("Liverpool", "Arsenal", "Draw"))
+    assert h2h == pytest.approx(1.0)
+    sot = [fair_market_prob(ev, OutcomeKey("player_shots_on_target", n, "Mohamed Salah", 1.5)) for n in ("Over", "Under")]
+    assert sum(sot) == pytest.approx(1.0)
+    # enostranski trg (samo 'Yes') -> marže ni mogoče odstraniti
+    assert fair_market_prob(ev, OutcomeKey("player_goal_scorer_anytime", "Yes", "Mohamed Salah", None)) is None
 
 
 def test_matcher(events):
@@ -36,31 +47,80 @@ def test_matcher(events):
     assert match_event("Real Madrid - Barcelona", events) is None
 
 
+class FakeStream:
+    def __init__(self, text):
+        self.text = text
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def get_final_message(self):
+        return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=self.text)])
+
+
 class FakeClient:
-    """Posnema client.beta.messages.create brez klica API-ja."""
-    def __init__(self, payload):
-        self.payload = payload
-        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
-        self.last_kwargs = None
+    """Posnema client.beta.messages.stream brez klica API-ja; vrne oceno glede na label stave."""
+    def __init__(self, probs_by_label):
+        self.probs_by_label = probs_by_label
+        self.kwargs = None
+        self.beta = SimpleNamespace(messages=SimpleNamespace(stream=self._stream))
 
-    def _create(self, **kwargs):
-        self.last_kwargs = kwargs
-        return SimpleNamespace(stop_reason="end_turn",
-                               content=[SimpleNamespace(type="text", text=json.dumps(self.payload))])
+    def _stream(self, **kwargs):
+        self.kwargs = kwargs
+        content = kwargs["messages"][0]["content"]
+        estimates = []
+        for line in content.splitlines():
+            parts = [p.strip() for p in line.split("|")]
+            if len(parts) == 4 and parts[0].startswith("s") and parts[1] in self.probs_by_label:
+                estimates.append({"id": parts[0], "prob": self.probs_by_label[parts[1]], "note": "test"})
+        return FakeStream(json.dumps({"estimates": estimates, "confidence": "srednja",
+                                      "key_factors": [], "summary": "test"}))
 
 
-def test_pipeline_finds_value(events):
-    payload = {"home_win": 0.52, "draw": 0.25, "away_win": 0.23,
-               "totals": [{"line": 2.5, "over_prob": 0.62}],
-               "confidence": "srednja", "key_factors": ["poškodbe Arsenala"], "summary": "test"}
-    client = FakeClient(payload)
-    a = Analyzer(client=client).assess(events[0], "Liverpool - Arsenal ...")
-    value, all_bets = find_value_bets(events[0], a.selections, min_edge=0.03)
-    picks = {b.selection: b for b in value}
-    # Liverpool 0.52 * 2.20 = 1.144 -> +14.4 % ; Over 2.5 0.62 * 1.85 = 1.147
-    assert picks["Liverpool"].best_odds == 2.20 and picks["Liverpool"].bookmaker == "Pinnacle"
-    assert picks["Liverpool"].edge == pytest.approx(0.144)
-    assert picks["Over 2.5"].best_odds == 1.85
-    assert "Arsenal" not in picks and "Under 2.5" not in picks
-    assert client.last_kwargs["model"] == "claude-opus-5-5"
-    assert client.last_kwargs["output_config"]["format"]["type"] == "json_schema"
+def test_pipeline_all_markets(events):
+    client = FakeClient({
+        "Liverpool": 0.52, "Draw": 0.25, "Arsenal": 0.23,
+        "Over 10.5": 0.60, "Under 10.5": 0.40,
+        "Mohamed Salah Over 1.5": 0.55, "Mohamed Salah Under 1.5": 0.45,
+        "Mohamed Salah Yes": 0.47, "Bukayo Saka Yes": 0.25,
+    })
+    ev = events[0]
+    ids, catalog = build_catalog(ev)
+    assert len(ids) == len(ev.outcomes) == 13
+    a = Analyzer(client=client).assess(ev, "Liverpool - Arsenal ...")
+    value, _ = find_value_bets(ev, a.probs, min_edge=0.03)
+    picks = {(b.market, b.selection): b for b in value}
+    assert picks[("h2h", "Liverpool")].edge == pytest.approx(0.144)
+    assert picks[("alternate_totals_corners", "Over 10.5")].edge == pytest.approx(0.14)
+    assert picks[("player_goal_scorer_anytime", "Mohamed Salah Yes")].edge == pytest.approx(0.128)
+    assert ("player_shots_on_target", "Mohamed Salah Over 1.5") not in picks  # 0.55*1.70 = 0.935
+    assert ("player_goal_scorer_anytime", "Bukayo Saka Yes") not in picks     # 0.25*3.40 = 0.85
+    assert client.kwargs["model"] == "claude-opus-5-5"
+    assert client.kwargs["output_config"]["format"]["type"] == "json_schema"
+
+
+def test_odds_client_fetches_all_markets(monkeypatch):
+    calls = []
+
+    def fake_get(url, params, timeout):
+        calls.append((url, dict(params)))
+        if url.endswith("/markets"):
+            body = {"bookmakers": [{"key": "bet365", "markets": [{"key": f"m{i}"} for i in range(13)]}]}
+        else:
+            body = {"id": "ev1", "home_team": "A", "away_team": "B",
+                    "bookmakers": [{"key": "bet365", "title": "Bet365", "markets": []}]}
+        return SimpleNamespace(status_code=200, headers={"x-requests-remaining": "99"},
+                               json=lambda: body, raise_for_status=lambda: None, text="")
+
+    monkeypatch.setattr(odds_api.requests, "get", fake_get)
+    c = OddsClient("KEY", bookmakers="bet365")
+    markets = c.available_markets("soccer_epl", "ev1")
+    assert len(markets) == 13
+    c.event_odds("soccer_epl", "ev1", markets, chunk=10)
+    odds_calls = [p for u, p in calls if u.endswith("/odds")]
+    assert len(odds_calls) == 2  # 13 trgov v dveh kosih
+    assert all(p["bookmakers"] == "bet365" and "regions" not in p for p in odds_calls)
+    assert c.remaining == "99"

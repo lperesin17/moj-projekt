@@ -3,13 +3,18 @@
     "id": "ev1", "sport_key": "soccer_epl", "commence_time": "2026-12-06T17:30:00Z",
     "home_team": "Liverpool", "away_team": "Arsenal",
     "bookmakers": [
-      {"key": "pinnacle", "title": "Pinnacle", "markets": [
-        {"key": "h2h", "outcomes": [{"name": "Liverpool", "price": 2.20}, {"name": "Arsenal", "price": 3.30}, {"name": "Draw", "price": 3.60}]},
-        {"key": "totals", "outcomes": [{"name": "Over", "price": 1.80, "point": 2.5}, {"name": "Under", "price": 2.05, "point": 2.5}]}
-      ]},
       {"key": "bet365", "title": "Bet365", "markets": [
-        {"key": "h2h", "outcomes": [{"name": "Liverpool", "price": 2.15}, {"name": "Arsenal", "price": 3.40}, {"name": "Draw", "price": 3.50}]},
-        {"key": "totals", "outcomes": [{"name": "Over", "price": 1.85, "point": 2.5}, {"name": "Under", "price": 1.95, "point": 2.5}]}
+        {"key": "h2h", "outcomes": [{"name": "Liverpool", "price": 2.20}, {"name": "Arsenal", "price": 3.30}, {"name": "Draw", "price": 3.50}]},
+        {"key": "totals", "outcomes": [{"name": "Over", "price": 1.85, "point": 2.5}, {"name": "Under", "price": 1.95, "point": 2.5}]},
+        {"key": "btts", "outcomes": [{"name": "Yes", "price": 1.66}, {"name": "No", "price": 2.15}]},
+        {"key": "alternate_totals_corners", "outcomes": [
+          {"name": "Over", "price": 1.90, "point": 10.5}, {"name": "Under", "price": 1.90, "point": 10.5}]},
+        {"key": "player_shots_on_target", "outcomes": [
+          {"name": "Over", "description": "Mohamed Salah", "price": 1.70, "point": 1.5},
+          {"name": "Under", "description": "Mohamed Salah", "price": 2.10, "point": 1.5}]},
+        {"key": "player_goal_scorer_anytime", "outcomes": [
+          {"name": "Yes", "description": "Mohamed Salah", "price": 2.40},
+          {"name": "Yes", "description": "Bukayo Saka", "price": 3.40}]}
       ]}
     ]
   },
@@ -17,7 +22,7 @@
     "id": "ev2", "sport_key": "soccer_epl", "commence_time": "2026-12-06T15:00:00Z",
     "home_team": "Chelsea", "away_team": "Everton",
     "bookmakers": [
-      {"key": "pinnacle", "title": "Pinnacle", "markets": [
+      {"key": "bet365", "title": "Bet365", "markets": [
         {"key": "h2h", "outcomes": [{"name": "Chelsea", "price": 1.50}, {"name": "Everton", "price": 7.00}, {"name": "Draw", "price": 4.40}]}
       ]}
     ]
