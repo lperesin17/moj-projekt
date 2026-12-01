@@ -1,0 +1,58 @@
+name: Mac aplikacija
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Namesti odvisnosti
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-app.txt pyinstaller pytest
+
+      - name: Testi
+        run: python -m pytest -q tests
+
+      - name: Zgradi Value Bot.app
+        run: |
+          pyinstaller --noconfirm --windowed --name "Value Bot" \
+            --osx-bundle-identifier si.valuebot.app \
+            --add-data "app/static:app/static" \
+            --collect-submodules anthropic \
+            --collect-submodules value_bot \
+            --collect-submodules app \
+            run_app.py
+
+      - name: Preveri, da se aplikacija zažene
+        run: '"dist/Value Bot.app/Contents/MacOS/Value Bot" --selftest'
+
+      - name: Zapakiraj
+        run: ditto -c -k --keepParent "dist/Value Bot.app" ValueBot-mac.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ValueBot-mac
+          path: ValueBot-mac.zip
+
+      - name: Objavi na strani Releases
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest ValueBot-mac.zip --title "Value Bot (Mac)" \
+            --notes "Zadnja različica aplikacije Value Bot za Mac (Apple Silicon). Prenesi ValueBot-mac.zip, razširi in premakni Value Bot v Applications." \
+            --target "${{ github.sha }}"

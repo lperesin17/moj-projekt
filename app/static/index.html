@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="sl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Value Bot</title>
+<style>
+:root{--bg:#eef2ee;--surface:#fff;--sunk:#f5f8f5;--ink:#14201a;--muted:#5b6b62;--line:#d4ddd6;--acc:#1b6a44;--acc-ink:#fff;--good:#237a43;--bad:#b23f37;--warn:#a8790f;--board:#13261c;--board-ink:#eef6f0;
+--f:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1512;--surface:#16201b;--sunk:#111a16;--ink:#e3ebe5;--muted:#91a399;--line:#2a3832;--acc:#4fc285;--acc-ink:#0e1512;--good:#55c27a;--bad:#ec7a70;--warn:#e0b54a;--board:#0a120e;--board-ink:#e3ebe5;color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--f)}
+header{background:var(--board);color:var(--board-ink);padding:18px 24px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header h1{margin:0;font-size:20px;letter-spacing:.02em}
+header .sub{opacity:.7;font-size:13px}
+header .sp{flex:1}
+main{max-width:1280px;margin:0 auto;padding:20px 24px 60px;display:flex;flex-direction:column;gap:18px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+h2{margin:0;font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button{font:inherit;cursor:pointer;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:7px 14px;border-radius:6px}
+button:hover{border-color:var(--acc)}
+button.primary{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+button.ghost{background:transparent;color:inherit;border-color:currentColor;opacity:.85}
+input,select{font:inherit;color:var(--ink);background:var(--sunk);border:1px solid var(--line);border-radius:6px;padding:6px 8px;min-width:0}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border-radius:99px;padding:4px 12px;font-size:13px}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tscroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pos{color:var(--good);font-weight:600}
+.warn{color:var(--warn)}
+.err{color:var(--bad)}
+.note{color:var(--muted);font-size:12px}
+.pill{display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:99px;border:1px solid currentColor}
+.log{font-family:var(--mono);font-size:12px;background:var(--sunk);border-radius:6px;padding:8px 10px;max-height:260px;overflow:auto;white-space:pre-wrap;margin:0}
+.bar{height:8px;background:var(--sunk);border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--acc);transition:width .3s}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:12px}
+.card{border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:6px;background:var(--surface)}
+.card h3{margin:0;font-size:15px}
+dialog{border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);padding:20px;max-width:560px;width:calc(100% - 32px)}
+dialog::backdrop{background:#0008}
+.empty{color:var(--muted);padding:12px 0}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Value Bot</h1><div class="sub">analiza tekem · kvote stavnice · value beti</div></div>
+  <div class="sp"></div>
+  <button class="ghost" id="btnSettings">Nastavitve</button>
+</header>
+<main>
+  <div class="panel" id="setupWarn" hidden><b>Najprej odpri Nastavitve in vpiši ključa za The Odds API in Claude API.</b></div>
+
+  <section class="panel">
+    <h2>1 · Tekme</h2>
+    <div class="row">
+      <button class="chip" data-day="0">Danes</button>
+      <button class="chip on" data-day="1">Jutri</button>
+      <button class="chip" data-day="2">Pojutrišnjem</button>
+      <input type="date" id="day" aria-label="Datum">
+    </div>
+    <div class="chips" id="leagues"></div>
+    <div class="row"><button class="primary" id="btnLoad">Naloži tekme</button><span class="note" id="loadMsg"></span></div>
+    <div class="tscroll" id="fixtures"></div>
+  </section>
+
+  <section class="panel">
+    <h2>2 · Analiza</h2>
+    <div class="row">
+      <button class="primary" id="btnRun" disabled>Analiziraj izbrane in poišči value</button>
+      <button id="btnStop" hidden>Ustavi</button>
+      <span class="note" id="runMsg">Ena tekma traja nekaj minut: Claude poišče podatke na spletu, aplikacija izračuna model in ga primerja z vsemi kvotami stavnice.</span>
+    </div>
+    <div class="bar" id="bar" hidden><i style="width:0"></i></div>
+    <pre class="log" id="log" hidden></pre>
+  </section>
+
+  <section class="panel">
+    <div class="row"><h2 style="flex:1">3 · Value beti</h2>
+      <label class="f">Najmanjši EV<select id="fEdge"><option value="0">vsi</option><option value="0.03" selected>3 %</option><option value="0.05">5 %</option><option value="0.1">10 %</option></select></label>
+      <label class="f">Trg<select id="fMarket"><option value="">vsi trgi</option></select></label>
+      <button id="btnCsv">Izvozi CSV</button></div>
+    <span class="note" id="csvMsg"></span>
+    <div class="tscroll" id="bets"><p class="empty">Še ni rezultatov.</p></div>
+    <p class="note">EV = verjetnost × kvota − 1. Vložek je frakcijski Kelly iz nastavitev, največ 5 % bankrolla. Stave iste tekme so povezane, zato ne stavi vseh hkrati s polnim vložkom. Stave so tvegane, igraj odgovorno (18+).</p>
+  </section>
+
+  <section class="panel">
+    <h2>Povzetki tekem</h2>
+    <div class="cards" id="cards"></div>
+  </section>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog" id="setForm" style="display:flex;flex-direction:column;gap:12px">
+    <h2>Nastavitve</h2>
+    <label class="f">Ključ The Odds API (the-odds-api.com)<input id="sOdds" autocomplete="off" placeholder="vpiši nov ključ"></label>
+    <label class="f">Ključ Claude API (platform.claude.com)<input id="sAnth" autocomplete="off" placeholder="vpiši nov ključ"></label>
+    <p class="note" id="sKeys"></p>
+    <div class="grid">
+      <label class="f">Stavnice (ključi, z vejico)<input id="sBooks"></label>
+      <label class="f">Bankroll (€)<input id="sBank" type="number" step="10"></label>
+      <label class="f">Kelly frakcija<input id="sKelly" type="number" step="0.05" min="0" max="1"></label>
+      <label class="f">Najmanjši EV za value<input id="sEdge" type="number" step="0.01" min="0"></label>
+      <label class="f">Največja kvota<input id="sMaxOdds" type="number" step="1"></label>
+      <label class="f">Temeljitost ocene<select id="sEffort"><option value="medium">srednja (ceneje)</option><option value="high">visoka</option><option value="xhigh">zelo visoka</option></select></label>
+    </div>
+    <p class="note">Ključa sta shranjena samo na tem računalniku. Claude API se plača po porabi, ločeno od naročnine Claude.</p>
+    <div class="row" style="justify-content:flex-end"><button value="cancel">Prekliči</button><button class="primary" id="btnSave" value="default">Shrani</button></div>
+  </form>
+</dialog>
+
+<script>
+const TOKEN="__TOKEN__";
+const LEAGUES={soccer_epl:"Premier League",soccer_spain_la_liga:"La Liga",soccer_italy_serie_a:"Serie A",soccer_germany_bundesliga:"Bundesliga",soccer_france_ligue_one:"Ligue 1"};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pct=x=>x==null?"–":(x*100).toFixed(1)+"%";
+async function api(path,opts={}){const r=await fetch(path,{...opts,headers:{"X-Token":TOKEN,"Content-Type":"application/json",...(opts.headers||{})}});
+  const j=await r.json().catch(()=>({error:"Neveljaven odgovor strežnika."}));if(!r.ok)throw new Error(j.error||("Napaka "+r.status));return j}
+let SET={},FIX=[],JOB=null,selLeagues=new Set(Object.keys(LEAGUES)),pollT=null;
+
+function isoDay(off){const d=new Date();d.setDate(d.getDate()+off);return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")}
+$("day").value=isoDay(1);
+document.querySelectorAll("[data-day]").forEach(b=>b.onclick=()=>{document.querySelectorAll("[data-day]").forEach(x=>x.classList.toggle("on",x===b));$("day").value=isoDay(+b.dataset.day)});
+$("day").onchange=()=>document.querySelectorAll("[data-day]").forEach(x=>x.classList.toggle("on",$("day").value===isoDay(+x.dataset.day)));
+function renderLeagues(){$("leagues").innerHTML=Object.entries(LEAGUES).map(([k,v])=>`<button class="chip${selLeagues.has(k)?" on":""}" data-lg="${k}">${esc(v)}</button>`).join("")}
+$("leagues").onclick=e=>{const b=e.target.closest("[data-lg]");if(!b)return;const k=b.dataset.lg;selLeagues.has(k)?selLeagues.delete(k):selLeagues.add(k);renderLeagues()};
+
+async function loadSettings(){SET=await api("/api/settings");selLeagues=new Set(SET.leagues);renderLeagues();
+  $("setupWarn").hidden=!!(SET.odds_api_key&&SET.anthropic_api_key)}
+$("btnSettings").onclick=()=>{$("sOdds").value="";$("sAnth").value="";
+  $("sKeys").textContent=`Shranjeno: The Odds API ${SET.odds_api_key||"ni"}, Claude API ${SET.anthropic_api_key||"ni"}. Prazno polje pusti ključ nespremenjen.`;
+  $("sBooks").value=SET.bookmakers;$("sBank").value=SET.bankroll;$("sKelly").value=SET.kelly;$("sEdge").value=SET.min_edge;$("sMaxOdds").value=SET.max_odds;$("sEffort").value=SET.effort;$("dlg").showModal()};
+$("btnSave").onclick=async e=>{e.preventDefault();
+  try{SET=await api("/api/settings",{method:"POST",body:JSON.stringify({odds_api_key:$("sOdds").value,anthropic_api_key:$("sAnth").value,bookmakers:$("sBooks").value,bankroll:$("sBank").value,kelly:$("sKelly").value,min_edge:$("sEdge").value,max_odds:$("sMaxOdds").value,effort:$("sEffort").value,leagues:[...selLeagues]})});
+    $("dlg").close();$("setupWarn").hidden=!!(SET.odds_api_key&&SET.anthropic_api_key);renderResults()}catch(err){$("sKeys").textContent=err.message}};
+
+$("btnLoad").onclick=async()=>{$("loadMsg").textContent="Nalagam …";$("btnLoad").disabled=true;
+  try{const j=await api(`/api/fixtures?day=${$("day").value}&leagues=${[...selLeagues].join(",")}`);FIX=j.fixtures;
+    $("loadMsg").textContent=`${FIX.length} tekem`+(j.errors.length?" · "+j.errors.join("; "):"");renderFixtures()}
+  catch(e){$("loadMsg").innerHTML=`<span class="err">${esc(e.message)}</span>`}finally{$("btnLoad").disabled=false}};
+function renderFixtures(){
+  if(!FIX.length){$("fixtures").innerHTML='<p class="empty">Na ta dan v izbranih ligah ni tekem.</p>';$("btnRun").disabled=true;return}
+  $("fixtures").innerHTML=`<table><thead><tr><th><input type="checkbox" id="all" checked aria-label="Izberi vse"></th><th>Začetek</th><th>Liga</th><th>Tekma</th></tr></thead><tbody>${FIX.map((f,i)=>`<tr><td><input type="checkbox" class="fx" data-i="${i}" checked aria-label="Izberi"></td><td class="n">${esc(f.kickoff)}</td><td>${esc(f.league)}</td><td><b>${esc(f.home)}</b> – ${esc(f.away)}</td></tr>`).join("")}</tbody></table>`;
+  $("all").onchange=e=>document.querySelectorAll(".fx").forEach(c=>c.checked=e.target.checked);updRun()}
+document.addEventListener("change",e=>{if(e.target.classList.contains("fx"))updRun()});
+function selected(){return[...document.querySelectorAll(".fx:checked")].map(c=>FIX[+c.dataset.i])}
+function updRun(){const n=selected().length;$("btnRun").disabled=!n||(JOB&&JOB.running);$("btnRun").textContent=n?`Analiziraj ${n} ${n===1?"tekmo":n===2?"tekmi":n<5?"tekme":"tekem"} in poišči value`:"Analiziraj izbrane in poišči value"}
+
+$("btnRun").onclick=async()=>{try{await api("/api/run",{method:"POST",body:JSON.stringify({fixtures:selected()})});poll()}catch(e){$("runMsg").innerHTML=`<span class="err">${esc(e.message)}</span>`}};
+$("btnStop").onclick=()=>api("/api/stop",{method:"POST"}).catch(()=>{});
+async function poll(){clearTimeout(pollT);try{JOB=await api("/api/job")}catch(e){return}
+  const lg=$("log");if(JOB.log&&JOB.log.length){lg.hidden=false;const atEnd=lg.scrollTop+lg.clientHeight>=lg.scrollHeight-20;lg.textContent=JOB.log.join("\n");if(atEnd)lg.scrollTop=lg.scrollHeight}
+  $("bar").hidden=!JOB.total;$("bar").firstElementChild.style.width=(JOB.total?JOB.done/JOB.total*100:0)+"%";
+  $("btnStop").hidden=!JOB.running;
+  $("runMsg").textContent=JOB.running?`Analiziram ${JOB.done+1}/${JOB.total}: ${JOB.current||"…"}`:(JOB.finished?`Končano ${JOB.done}/${JOB.total} tekem (${new Date(JOB.finished).toLocaleString("sl")}).`:$("runMsg").textContent);
+  updRun();renderResults();if(JOB.running)pollT=setTimeout(poll,2000)}
+
+function allBets(){const out=[];(JOB?.results||[]).forEach(r=>(r.value_bets||[]).forEach(b=>out.push({...b,fx:r.fixture})));return out.sort((a,b)=>b.edge-a.edge)}
+function renderResults(){
+  const bets=allBets(),minE=+$("fEdge").value,mf=$("fMarket").value;
+  const mks=[...new Set(bets.map(b=>b.market))].sort();const cur=$("fMarket").value;
+  $("fMarket").innerHTML='<option value="">vsi trgi</option>'+mks.map(m=>`<option${m===cur?" selected":""}>${esc(m)}</option>`).join("");
+  const list=bets.filter(b=>b.edge>=minE&&(!mf||b.market===mf));const bank=+SET.bankroll||0;
+  $("bets").innerHTML=list.length?`<table><thead><tr><th>Tekma</th><th>Trg</th><th>Stava</th><th class="n">Kvota</th><th class="n">Model</th><th class="n">Trg</th><th class="n">Fer</th><th class="n">EV</th><th class="n">Vložek</th><th>Razlog</th></tr></thead><tbody>${list.map(b=>`<tr><td><b>${esc(b.fx.home)} – ${esc(b.fx.away)}</b><br><span class="note">${esc(b.fx.league)} · ${esc(b.fx.kickoff)}</span></td><td>${esc(b.market)}</td><td>${esc(b.selection)}${b.warning?`<br><span class="warn">⚠ ${esc(b.warning)}</span>`:""}</td><td class="n">${b.odds.toFixed(2)}<br><span class="note">${esc(b.bookmaker)}</span></td><td class="n">${pct(b.model_prob)}</td><td class="n">${pct(b.market_prob)}</td><td class="n">${b.fair_odds.toFixed(2)}</td><td class="n pos">+${(b.edge*100).toFixed(1)}%</td><td class="n">${(b.stake*100).toFixed(1)}%<br><span class="note">${(b.stake*bank).toFixed(0)} €</span></td><td class="note">${esc(b.note)}</td></tr>`).join("")}</tbody></table>`
+    :`<p class="empty">${(JOB?.results||[]).length?"Ni value betov nad izbranim pragom.":"Še ni rezultatov."}</p>`;
+  $("cards").innerHTML=(JOB?.results||[]).map(r=>{const f=r.fixture,m=r.model||{};const c=m.c||[];
+    return`<div class="card"><h3>${esc(f.home)} – ${esc(f.away)}</h3><div class="note">${esc(f.league)} · ${esc(f.kickoff)}${r.confidence?" · zaupanje: "+esc(r.confidence):""}</div>
+    ${r.status!=="ok"?`<p class="err">${esc(r.error||r.status)}</p>`:`
+    <div class="note">Model: λ ${(m.lh||0).toFixed(2)} : ${(m.la||0).toFixed(2)} · 1X2 ${pct(c[0])} / ${pct(c[1])} / ${pct(c[2])} · BTTS ${pct(m.btts)} · Over 2.5 ${pct(m.over25)}</div>
+    <p style="margin:0">${esc(r.summary)}</p>
+    ${(r.key_factors||[]).length?`<ul style="margin:0;padding-left:18px">${r.key_factors.map(k=>`<li>${esc(k)}</li>`).join("")}</ul>`:""}
+    <div class="note">${r.value_bets.length} value betov · ${r.n_markets} trgov stavnice (${r.n_outcomes} stav)${(r.missing||[]).length?" · ni najdeno: "+esc(r.missing.join("; ")):""}</div>
+    ${(r.sources||[]).length?`<details><summary class="note">Viri (${r.sources.length})</summary><ul class="note">${r.sources.map(s=>`<li>${esc(s.vir)}: ${esc(s.podatki)}${/^https:\/\//.test(s.url||"")?` – ${esc(s.url)}`:""}</li>`).join("")}</ul></details>`:""}`}</div>`}).join("")||'<p class="empty">Ni analiziranih tekem.</p>'}
+$("fEdge").onchange=renderResults;$("fMarket").onchange=renderResults;
+$("btnCsv").onclick=async()=>{try{const j=await api("/api/export-save",{method:"POST"});$("csvMsg").textContent="Shranjeno: "+j.path}catch(e){$("csvMsg").innerHTML=`<span class="err">${esc(e.message)}</span>`}};
+loadSettings().then(poll).catch(e=>{document.body.insertAdjacentHTML("afterbegin",`<p class="err" style="padding:12px">${esc(e.message)}</p>`)});
+</script>
+</body>
+</html>
