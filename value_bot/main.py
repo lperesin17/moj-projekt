@@ -6,7 +6,8 @@ import argparse
 import csv
 import os
 import sys
-from datetime import datetime
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 from .matcher import match_event
@@ -47,8 +48,10 @@ def load_dotenv(path: str = ".env") -> None:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Value bet bot: analiza tekme + vse kvote stavnice -> value beti")
     ap.add_argument("--analize", default="analize", help="Mapa z analizami (.txt/.md), ena datoteka na tekmo")
-    ap.add_argument("--sport", default=os.getenv("SPORTS", "soccer_epl"),
-                    help="Ključi športov The Odds API, ločeni z vejico (npr. soccer_epl,soccer_italy_serie_a)")
+    ap.add_argument("--sport", default=os.getenv("SPORTS", TOP5),
+                    help="Ključi lig The Odds API, ločeni z vejico (privzeto top 5 lig)")
+    ap.add_argument("--datum", default=os.getenv("DATUM", ""),
+                    help="Samo tekme na ta dan (YYYY-MM-DD, 'danes' ali 'jutri'; po slovenskem času). Prazno = vse")
     ap.add_argument("--bookmakers", default=os.getenv("BOOKMAKERS", "bet365"),
                     help="Stavnice (ključi The Odds API, ločeni z vejico). Prazno = vse iz --regions")
     ap.add_argument("--regions", default=os.getenv("ODDS_REGIONS", "uk,eu"), help="Regije, če --bookmakers ni podan")
@@ -67,19 +70,57 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return ap.parse_args(argv)
 
 
+TOP5 = "soccer_epl,soccer_spain_la_liga,soccer_italy_serie_a,soccer_germany_bundesliga,soccer_france_ligue_one"
+TZ = ZoneInfo("Europe/Ljubljana")
+MATCH_MARKER = "=== TEKMA ==="
+
+
 def read_analyses(folder: Path) -> list[tuple[Path, str]]:
+    """Ena datoteka = ena tekma; izvoz iz Matchday Analitik ima več tekem, ločenih z '=== TEKMA ==='."""
     files = sorted(p for p in folder.glob("*") if p.suffix.lower() in {".txt", ".md"})
-    return [(p, p.read_text(encoding="utf-8")) for p in files]
+    out: list[tuple[Path, str]] = []
+    for p in files:
+        text = p.read_text(encoding="utf-8")
+        if MATCH_MARKER in text:
+            parts = [t.strip() for t in text.split(MATCH_MARKER) if t.strip()]
+            for i, part in enumerate(parts, 1):
+                out.append((p.with_name(f"{p.stem}#{i}{p.suffix}"), part))
+        else:
+            out.append((p, text))
+    return out
 
 
 def header_of(path: Path, text: str) -> str:
+    # pri izvozu iz Matchday Analitik je prva vrstica "Domači - Gostje"; ime datoteke takrat ni relevantno
+    if "#" in path.stem:
+        return text[:300]
     return f"{path.stem.replace('_', ' ')} {text[:600]}"
+
+
+def parse_day(value: str) -> date | None:
+    v = value.strip().lower()
+    if not v or v in {"vsi", "all"}:
+        return None
+    today = datetime.now(TZ).date()
+    if v == "danes":
+        return today
+    if v == "jutri":
+        return today + timedelta(days=1)
+    return date.fromisoformat(v)
+
+
+def on_day(event: Event, day: date | None) -> bool:
+    if day is None or not event.commence_time:
+        return True
+    start = datetime.fromisoformat(event.commence_time.replace("Z", "+00:00"))
+    return start.astimezone(TZ).date() == day
 
 
 def matched_events(args: argparse.Namespace, analyses: list[tuple[Path, str]]) -> list[tuple[Path, str, Event]]:
     """Za vsako analizo poišče tekmo in prenese kvote za VSE trge te tekme."""
     if args.odds_file:
-        events = load_odds_file(args.odds_file)
+        day = parse_day(args.datum)
+        events = [e for e in load_odds_file(args.odds_file) if on_day(e, day)]
         out = []
         for path, text in analyses:
             ev = match_event(header_of(path, text), events)
@@ -95,6 +136,7 @@ def matched_events(args: argparse.Namespace, analyses: list[tuple[Path, str]]) -
     client = OddsClient(api_key, regions=args.regions, bookmakers=args.bookmakers)
 
     # 1) seznam tekem po vseh športih
+    day = parse_day(args.datum)
     candidates: list[Event] = []
     for sport in [s.strip() for s in args.sport.split(",") if s.strip()]:
         try:
@@ -102,7 +144,8 @@ def matched_events(args: argparse.Namespace, analyses: list[tuple[Path, str]]) -
         except OddsApiError as e:
             print(f"[!] {sport}: {e}")
             continue
-        print(f"[i] {sport}: {len(evs)} prihajajočih tekem")
+        evs = [e for e in evs if on_day(e, day)]
+        print(f"[i] {sport}: {len(evs)} tekem" + (f" na dan {day:%d.%m.%Y}" if day else ""))
         candidates.extend(evs)
 
     # 2) poveži analize s tekmami, 3) prenesi vse trge samo za te tekme (varčuje s kvoto API)

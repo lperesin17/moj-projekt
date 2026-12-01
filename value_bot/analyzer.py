@@ -23,6 +23,12 @@ Pravila:
 - Tržne verjetnosti so dobra izhodiščna točka, ker so trgi učinkoviti. Od njih se oddalji
   samo toliko, kolikor upravičujejo konkretna dejstva iz analize (poškodbe, postave, forma,
   motivacija, utrujenost, slog igre, sodnik, vreme, statistika igralcev ...).
+- Analiza lahko vsebuje verjetnosti iz statističnega modela (npr. izvoz iz Matchday Analitik:
+  Dixon-Coles, Elo, modeli kotov, strelov, prekrškov in igralcev). Uporabi jih kot pomemben vhod,
+  a jih ne prepiši slepo: preprosti modeli so pogosto preveč samozavestni in ne poznajo postav,
+  zato jih uteži s tržno verjetnostjo. Del podatkov je lahko označen kot ocena – tem manj zaupaj.
+  Model lahko trg opiše drugače (npr. "koti over 9.5" proti "alternate_totals_corners Over 9.5"),
+  povezuj po pomenu; za linije, ki jih model nima, interpoliraj iz sosednjih linij.
 - Kjer tržne verjetnosti ni (enostranski trgi, npr. strelec kadarkoli), izhajaj iz implicitne
   verjetnosti kvote (1/kvota) zmanjšane za tipično maržo (~5-10 %, pri igralskih stavah tudi več).
 - Pri igralskih stavah upoštevaj, ali bo igralec sploh igral in koliko minut.

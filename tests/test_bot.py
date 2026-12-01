@@ -124,3 +124,19 @@ def test_odds_client_fetches_all_markets(monkeypatch):
     assert len(odds_calls) == 2  # 13 trgov v dveh kosih
     assert all(p["bookmakers"] == "bet365" and "regions" not in p for p in odds_calls)
     assert c.remaining == "99"
+
+
+def test_matchday_export_split_and_day_filter(tmp_path):
+    from datetime import date
+    from value_bot.main import on_day, parse_day, read_analyses, header_of
+    (tmp_path / "analize_2026-12-06.md").write_text(
+        "=== TEKMA ===\nLiverpool - Arsenal\n## Model\n- [Koti] Koti skupaj over 9.5: 61.0%\n\n"
+        "=== TEKMA ===\nChelsea - Everton\n## Model\n- [1X2] Zmaga Chelsea: 66.0%\n", encoding="utf-8")
+    (tmp_path / "rocna.txt").write_text("Liverpool - Arsenal\nmoja analiza", encoding="utf-8")
+    items = read_analyses(tmp_path)
+    assert len(items) == 3
+    evs = load_odds_file(HERE / "sample_odds.json")
+    matched = [match_event(header_of(p, t), evs).id for p, t in items]
+    assert matched == ["ev1", "ev2", "ev1"]
+    assert parse_day("") is None and parse_day("2026-12-06") == date(2026, 12, 6)
+    assert on_day(evs[0], date(2026, 12, 6)) and not on_day(evs[0], date(2026, 12, 7))

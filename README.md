@@ -15,6 +15,18 @@ Bot prebere tvojo **analizo tekme**, iz **The Odds API** potegne **vse stave, ki
    - opozorilo, če se model od trga razlikuje za več kot 15 odstotnih točk
 6. Rezultat izpiše v terminal in shrani v `porocila/` (Markdown + CSV).
 
+## Jutrišnje tekme top 5 lig z Matchday Analitik
+
+1. V [Matchday Analitik](https://claude.ai/artifact/RDbR9At5bkH8TMgUXy4qdC) (v namizni aplikaciji Claude) za vsako jutrišnjo tekmo vpiši ekipi, klikni **Poišči vse podatke** in nato **Shrani**.
+2. Na nadzorni plošči v okvirju **Izvoz za value bota** izberi jutrišnji datum in klikni **Izvozi shranjene tekme za ta dan**. Dobiš `analize_YYYY-MM-DD.md` z vsemi tekmami.
+3. Datoteko daj v mapo `analize/` in poženi:
+
+```bash
+python -m value_bot.main --datum jutri
+```
+
+Bot privzeto preveri top 5 lig (Premier League, La Liga, Serie A, Bundesliga, Ligue 1) in vse trge bet365. Verjetnosti modela iz izvoza Claude uporabi kot glavni vhod in jih uteži s trgom.
+
 ## Namestitev
 
 ```bash
